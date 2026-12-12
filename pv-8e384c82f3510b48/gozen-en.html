@@ -309,7 +309,15 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;overflow-x:clip}
     var honey = form.querySelector('[name="_honey"]');
     if (honey && honey.value) return; // bot: silently drop
     var data = new FormData(form);
-    data.set('_subject', 'GOZENサイト申し込み：' + (menu ? menu.value : ''));
+    // Record which language edition the application came from, so the
+    // recipient can tell which language to reply in. Field names and menu
+    // values stay Japanese in every edition; only this label varies.
+    var langLabel = {
+      ja: '日本語', en: '英語', 'zh-Hans': '簡體中文',
+      'zh-TW': '繁體中文（台湾）', ko: '韓国語'
+    }[document.documentElement.lang] || document.documentElement.lang || '日本語';
+    data.set('申込言語', langLabel);
+    data.set('_subject', 'GOZENサイト申し込み：' + (menu ? menu.value : '') + '（' + langLabel + '版）');
     var email = form.querySelector('input[type="email"]');
     if (email && email.value) data.set('_replyto', email.value);
     var ajaxUrl = form.action.replace('formsubmit.co/', 'formsubmit.co/ajax/');
