@@ -298,8 +298,22 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;overflow-x:clip}
     input.addEventListener('change', function () { validate(input); });
   });
 
+  var submitting = false;
+
+  function setHidden(name, value) {
+    var input = form.querySelector('input[name="' + name + '"]');
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      form.appendChild(input);
+    }
+    input.value = value;
+  }
+
   form.addEventListener('submit', function (event) {
     event.preventDefault();
+    if (submitting) return;
     if (sendError) sendError.hidden = true;
     var firstBad = null;
     fields.forEach(function (input) {
@@ -316,23 +330,46 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;overflow-x:clip}
       ja: '日本語', en: '英語', 'zh-Hans': '簡體中文',
       'zh-TW': '繁體中文（台湾）', ko: '韓国語'
     }[document.documentElement.lang] || document.documentElement.lang || '日本語';
-    data.set('申込言語', langLabel);
-    data.set('_subject', 'GOZENサイト申し込み：' + (menu ? menu.value : '') + '（' + langLabel + '版）');
+    var subject = 'GOZENサイト申し込み：' + (menu ? menu.value : '') + '（' + langLabel + '版）';
     var email = form.querySelector('input[type="email"]');
-    if (email && email.value) data.set('_replyto', email.value);
+    var replyTo = email && email.value ? email.value : '';
+    data.set('申込言語', langLabel);
+    data.set('_subject', subject);
+    if (replyTo) data.set('_replyto', replyTo);
     var ajaxUrl = form.action.replace('formsubmit.co/', 'formsubmit.co/ajax/');
+    submitting = true;
     submitBtn.disabled = true;
     if (submitLabel) submitLabel.hidden = true;
     if (sendingLabel) sendingLabel.hidden = false;
-    fetch(ajaxUrl, {
+
+    // If the AJAX request fails for any reason (network error, timeout, or
+    // a non-success response such as the activation-required reply sent
+    // before the recipient address is activated), fall back to a regular
+    // POST to the form action. The regular POST lets the service show its
+    // own guidance page (activation / captcha) instead of leaving the
+    // applicant with only an error message. The button stays disabled so
+    // the application cannot be sent twice.
+    function fallbackToRegularPost() {
+      setHidden('申込言語', langLabel);
+      setHidden('_subject', subject);
+      if (replyTo) setHidden('_replyto', replyTo);
+      form.submit();
+    }
+
+    var controller = window.AbortController ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 15000) : null;
+    var options = {
       method: 'POST',
       body: data,
       headers: { 'Accept': 'application/json' }
-    }).then(function (res) {
+    };
+    if (controller) options.signal = controller.signal;
+    fetch(ajaxUrl, options).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (json) {
         if (!res.ok || String(json.success) !== 'true') throw new Error('submit failed');
       });
     }).then(function () {
+      if (timer) clearTimeout(timer);
       form.hidden = true;
       if (thanks) {
         thanks.classList.add('is-shown');
@@ -343,13 +380,8 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;overflow-x:clip}
         thanks.scrollIntoView();
       }
     }).catch(function () {
-      submitBtn.disabled = false;
-      if (submitLabel) submitLabel.hidden = false;
-      if (sendingLabel) sendingLabel.hidden = true;
-      if (sendError) {
-        sendError.hidden = false;
-        sendError.scrollIntoView();
-      }
+      if (timer) clearTimeout(timer);
+      fallbackToRegularPost();
     });
   });
 })();
